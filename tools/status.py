@@ -4,9 +4,7 @@
 번역 최종 갱신 시각 = data/ 를 마지막으로 건드린 커밋 시각
 게임 최종 갱신 시각 = Steam public 브랜치의 timeupdated (SteamDB가 보여 주는 값과 동일)
 """
-import datetime, json, os, subprocess, sys, urllib.request
-
-import sys
+import datetime, json, os, re, subprocess, sys, urllib.request
 
 # 윈도우 러너의 표준 출력이 cp1252 라서 한글을 못 찍고 죽는다.
 for _s in (sys.stdout, sys.stderr):
@@ -38,14 +36,24 @@ def game():
     return iso(b['timeupdated']), str(b.get('buildid') or '')
 
 
+def is_update(item):
+    """공식 패치 공지 중 태그가 없는 경우 버전 번호와 제목을 함께 확인한다."""
+    if 'patchnotes' in (item.get('tags') or []):
+        return True
+    title = item.get('title') or ''
+    return (item.get('feedname') == 'steam_community_announcements'
+            and re.search(r'\bv(?:ersion)?\s*\d+\.\d+', title, re.I) is not None
+            and bool(re.search(r'patch\s*notes?|change\s*log|update|hotfix', title, re.I)))
+
+
 def updates():
-    """patchnotes 태그가 붙은 Steam 공지 최근 KEEP개."""
+    """최근 Steam 패치 공지 KEEP개."""
     req = urllib.request.Request(NEWS, headers={'User-Agent': 'DreamOfCorpseLady-KR'})
     with urllib.request.urlopen(req, timeout=30) as r:
         j = json.load(r)
     out = []
     for it in j.get('appnews', {}).get('newsitems', []):
-        if 'patchnotes' not in (it.get('tags') or []):
+        if not is_update(it):
             continue
         out.append({
             'title': (it.get('title') or '').strip(),

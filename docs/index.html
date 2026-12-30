@@ -174,7 +174,10 @@ footer a{color:var(--ink2)}
     if(!s || !s.translation_updated) return;
     var tr=new Date(s.translation_updated);
     var h='번역 <b>'+f(tr)+'</b>';
-    if(s.game_updated){
+    if(s.unverified){
+      box.classList.add('stale');
+      h+=' <span class="sep">·</span> 최신 상태 확인 불가';
+    } else if(s.game_updated){
       var g=new Date(s.game_updated);
       h+=' <span class="sep">·</span> 게임 <b>'+f(g)+'</b> <span class="sep">·</span> ';
       if(tr>=g){ h+='최신 게임 버전 반영'; }
@@ -185,6 +188,9 @@ footer a{color:var(--ink2)}
 
     var sec=document.getElementById('history'), list=document.getElementById('histlist');
     if(sec && list && s.updates && s.updates.length){
+      if(s.cachedHistory){
+        sec.querySelector('h2').textContent+=' ('+f(new Date(s.checked))+' 기준)';
+      }
       list.innerHTML='';
       s.updates.forEach(function(u){
         var d=new Date(u.date), ok=tr>=d;
@@ -201,8 +207,13 @@ footer a{color:var(--ink2)}
 
   // status.json 이 없으면 브라우저에서 직접 읽을 수 있는 것만으로 요약 줄을 채운다.
   // (업데이트 이력은 Steam이 교차 출처 요청을 막아 status.json 이 있어야 한다)
-  function live(){
+  function live(cached){
     var out={updates:[]};
+    if(cached && cached.checked){
+      out.checked=cached.checked;
+      out.updates=cached.updates;
+      out.cachedHistory=true;
+    }
     var a=j('https://api.github.com/repos/'+REPO+'/commits?path=data&per_page=1')
       .then(function(c){ if(c&&c[0]) out.translation_updated=c[0].commit.committer.date; })
       .catch(function(){});
@@ -212,13 +223,22 @@ footer a{color:var(--ink2)}
         out.game_updated=new Date(parseInt(br.timeupdated,10)*1000).toISOString();
         out.game_buildid=String(br.buildid||'');
       }).catch(function(){});
-    return Promise.all([a,b]).then(function(){ return out.translation_updated?out:null; });
+    return Promise.all([a,b]).then(function(){
+      out.unverified=!out.translation_updated || !out.game_updated;
+      if(!out.translation_updated && cached) out.translation_updated=cached.translation_updated;
+      return out;
+    });
   }
 
   fetch('status.json?t='+Date.now())
     .then(function(r){ return r.ok?r.json():null; })
     .catch(function(){ return null; })
-    .then(function(s){ return s || live(); })
+    .then(function(s){
+      // 예약 배포가 중단돼도 하루가 지난 상태를 최신으로 표시하지 않는다.
+      if(s && s.translation_updated && s.game_updated &&
+         Date.now()-Date.parse(s.checked)<24*60*60*1000) return s;
+      return live(s);
+    })
     .then(render)
     .catch(function(){});
 })();
