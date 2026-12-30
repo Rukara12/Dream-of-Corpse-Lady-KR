@@ -19,10 +19,29 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      keepalive_due: ${{ steps.keepalive.outputs.due }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: 마지막 유지 커밋에서 45일이 지났는지 확인
+        id: keepalive
+        shell: bash
+        run: |
+          # 최초 설정 커밋과 이후의 빈 커밋을 기준으로 삼는다.
+          last=$(git log -1 --first-parent --format=%ct --grep='^Pages 자동 갱신 유지')
+          if [[ -z "$last" ]]; then
+            last=$(git log -1 --format=%ct -- .github/workflows/pages.yml)
+          fi
+          [[ "$last" =~ ^[0-9]+$ ]]
+          due=$((last + 45 * 86400))
+          echo "다음 유지 커밋 예정 시각: $(date -u -d "@$due" --iso-8601=seconds)"
+          if (( $(date +%s) >= due )); then
+            echo 'due=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'due=false' >> "$GITHUB_OUTPUT"
+          fi
       - name: 패치 공지 분류 검사
         run: python tools/test_status.py
       - name: 상태 파일 생성
@@ -40,3 +59,20 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  keepalive:
+    needs: build
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && needs.build.outputs.keepalive_due == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 번역 파일 변경 없이 Pages 자동 갱신 유지
+        shell: bash
+        run: |
+          git diff --cached --quiet
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --allow-empty -m 'Pages 자동 갱신 유지'
+          git push origin HEAD:refs/heads/main
