@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: 패치 공지 분류 검사
+        run: python tools/test_status.py
       - name: 상태 파일 생성
         run: python tools/status.py
       - uses: actions/upload-pages-artifact@v3
